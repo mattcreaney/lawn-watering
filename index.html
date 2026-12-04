@@ -367,7 +367,7 @@ function advise(z){
 }
 
 function tankSVG(z,a){
-  const{zp,days,ti}=a.s,D=days[ti].Ds,frac=1-D/zp.TAW,rf=1-zp.p;
+  const{zp,days,ti}=a.s,td=days[ti],D=Math.max(0,td.Ds-td.irr),frac=1-D/zp.TAW,rf=1-zp.p;
   const W=400,H=520,x0=40,x1=360,y0=90,y1=470,yl=y=>y0+(1-y)*(y1-y0);
   const wl=yl(frac),rl=yl(rf);
   let blades='';for(let i=0;i<46;i++){const x=x0+4+i*(x1-x0-8)/45,h=22+((i*37)%19),lean=((i*13)%9)-4;blades+='<path d="M'+x+' '+y0+' q'+(lean/2)+' -'+(h/2)+' '+lean+' -'+h+'" stroke="var(--leaf)" stroke-width="3.2" fill="none" stroke-linecap="round"/>'}
@@ -387,7 +387,7 @@ function tankSVG(z,a){
    '<rect x="'+(x0+10)+'" y="'+(Math.min(wl,y1-60)+10)+'" width="150" height="50" rx="8" fill="var(--card)" opacity=".92"/>'+
    '<text x="'+(x0+22)+'" y="'+(Math.min(wl,y1-60)+33)+'" font-size="20" font-weight="600" font-family="Sora,sans-serif" fill="var(--water)">'+Math.round(frac*100)+'% full</text>'+
    '<text x="'+(x0+22)+'" y="'+(Math.min(wl,y1-60)+52)+'" font-size="13" fill="var(--ink)">'+r1(zp.TAW-D)+' of '+r1(zp.TAW)+' mm</text>'+
-   '<text x="200" y="'+(y1+40)+'" text-anchor="middle" font-size="14" fill="var(--mute)">'+esc(z.root)+' mm root zone · '+esc((SOILS[z.soil]||SOILS.loam).n.toLowerCase())+'</text></svg>';
+   '<text x="200" y="'+(y1+40)+'" text-anchor="middle" font-size="14" fill="var(--mute)">'+esc(z.root)+' mm root zone · '+esc((SOILS[z.soil]||SOILS.loam).n.toLowerCase())+(td.irr>0?' · incl. today\'s watering':'')+'</text></svg>';
 }
 
 function render(){
