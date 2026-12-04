@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.2.0 — unreleased
+
+- Installable as a home-screen app: app icon, web app manifest, iOS standalone mode (opens full-screen without Safari's bars) and safe-area padding under the iPhone status bar.
+
 ## v1.1.1 — unreleased
 
 - Fix: the root-zone tank's "% full" now includes watering logged for today (previously it showed the start of the day, so a log for today seemed to do nothing until tomorrow).
