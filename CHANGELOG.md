@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.1.0 — unreleased
+
+- Sync zone settings and the watering log across devices by committing `data.json` to the private repo `mattcreaney/lawn-watering-data` with a per-device fine-grained token.
+- Each change is its own commit with a descriptive message; concurrent edits from two devices are merged (log entries are unioned, deletions are tracked).
+- The sync status shows in the header; the page re-syncs when brought back to the front.
+- Log entry ids include a random suffix so entries from different devices can't collide.
+
 ## v1.0.0 — 2026-12-04
 
 - Watering advisor for Toolamba: per-zone FAO-56 soil water balance from Open-Meteo forecast (14 days) and recent weather (60 days).

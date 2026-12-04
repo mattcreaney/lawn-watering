@@ -15,9 +15,11 @@ The page runs a daily FAO-56 soil water balance for each lawn zone:
 
 The location is fixed (−36.488, 145.336). Weather comes from the [Open-Meteo](https://open-meteo.com/) forecast and ERA5 archive APIs (CC BY 4.0) and is fetched in the browser; no key is needed.
 
-## Data
+## Data and sync
 
-Zone settings and the watering log are saved in the browser you use the site in (localStorage), so each device keeps its own.
+Zone settings and the watering log are saved in the browser. When a device is connected with a fine-grained GitHub token, they are also committed to the **private** repo `mattcreaney/lawn-watering-data` as `data.json`, one commit per change. Phone and PC share the same log, and every change has history there.
+
+The token needs only **Contents: read and write** on `lawn-watering-data`. It is stored in that device's browser and never in this repo.
 
 ## Development workflow
 
@@ -29,3 +31,4 @@ Zone settings and the watering log are saved in the browser you use the site in 
 
 - **Undo one change:** open its merged pull request on GitHub and press **Revert**. That opens a revert PR; merge it, and Pages redeploys the previous behaviour.
 - **Go back to a release:** `git checkout -b fix/rollback vX.Y.Z -- index.html`, commit, then open and merge a PR.
+- **Restore your log:** open the commit history of `data.json` in `lawn-watering-data` and copy an earlier version back.
