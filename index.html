@@ -46,6 +46,7 @@ label{font-size:14px;color:var(--mute);display:block}
 <header class="top"><div class="wrap">
   <h1>Toolamba lawn watering</h1>
   <div class="meta" id="meta">Loading weather for Toolamba…</div>
+  <span class="meta" id="syncbadge">Saved on this device</span>
   <button id="refresh" type="button">Refresh</button>
 </div></header>
 
@@ -140,7 +141,7 @@ label{font-size:14px;color:var(--mute);display:block}
 </style>
 <section class="band" style="padding-top:0"><div class="wrap">
   <h2>Watering log</h2>
-  <p class="sub">Log each watering so the model knows. If the soil is clearly moist after a good soak or heavy rain, use "Soil is full today" to reset the model.</p>
+  <p class="sub">Log each watering so the model knows; entries sync to your other devices. If the soil is clearly moist after a good soak or heavy rain, use "Soil is full today" to reset the model.</p>
   <div class="card">
     <form class="logform" id="logform">
       <div><label for="ldate">Date</label><input type="date" id="ldate" required></div>
@@ -151,6 +152,31 @@ label{font-size:14px;color:var(--mute);display:block}
       <div><button type="button" id="reset">Soil is full today</button></div>
     </form>
     <ul class="loglist" id="loglist"></ul>
+  </div>
+</div></section>
+
+<style>
+.sync{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;align-items:start}
+.sync ol{margin:6px 0 0;padding-left:20px;color:var(--mute);font-size:15px}.sync ol li{margin:3px 0}
+.sync a{color:var(--water)}.syncrow{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.sstat{font-weight:600}.sstat.ok{color:var(--ok)}.sstat.bad{color:var(--warn)}
+@media(max-width:760px){.sync{grid-template-columns:1fr}}
+</style>
+<section class="band" style="padding-top:0"><div class="wrap">
+  <h2>Sync across devices</h2>
+  <p class="sub">Your log and zone settings are saved as commits to the private repo <b>mattcreaney/lawn-watering-data</b>, so your phone and computer share them and every change has history.</p>
+  <div class="card sync">
+    <div id="syncstate"></div>
+    <div id="synchelp">
+      <b>Connect this device (once per browser)</b>
+      <ol>
+        <li>On GitHub open <a href="https://github.com/settings/personal-access-tokens/new">Settings → Developer settings → Fine-grained tokens → Generate new token</a>.</li>
+        <li>Repository access: <b>Only select repositories</b> → lawn-watering-data.</li>
+        <li>Permissions → Repository → <b>Contents: Read and write</b>. Nothing else.</li>
+        <li>Generate, copy the token, paste it here and press Connect.</li>
+      </ol>
+      <p class="hint">The token stays in this browser's storage only; it can touch nothing but that one private repo. Revoke it on GitHub any time.</p>
+    </div>
   </div>
 </div></section>
 
@@ -172,7 +198,7 @@ footer{font-size:13px;color:var(--mute)}footer a{color:inherit}
       <li>The model starts 60 days back with the soil full. Log your watering and use "Soil is full today" after a deep soak, and it stays honest.</li>
     </ul>
   </details>
-  <footer style="margin-top:20px">Weather: <a href="https://open-meteo.com/">Open-Meteo</a> forecast and ERA5 archive (CC BY 4.0), for Toolamba (−36.488, 145.336). Recent days use model analysis, not the Shepparton gauge. Settings and log are kept in this browser only.</footer>
+  <footer style="margin-top:20px">Weather: <a href="https://open-meteo.com/">Open-Meteo</a> forecast and ERA5 archive (CC BY 4.0), for Toolamba (−36.488, 145.336). Recent days use model analysis, not the Shepparton gauge. Settings and log sync to a private GitHub repo when this device is connected, and are also kept in this browser.</footer>
 </div></section>
 
 <script>
@@ -192,9 +218,76 @@ const addD=(s,n)=>{const d=pd(s);d.setDate(d.getDate()+n);return ds(d)};
 const nice=s=>{const d=pd(s);return DN[d.getDay()]+' '+d.getDate()+' '+MN[d.getMonth()]};
 const hh=h=>{const a=h%12||12;return a+(h<12?' am':' pm')};
 
-let st={zones:DEFZONES.map(z=>({...z})),log:[],sel:'z1'};
+let st={zones:DEFZONES.map(z=>({...z})),log:[],removed:[],sel:'z1'};
 try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s&&Array.isArray(s.zones)&&s.zones.length)st={...st,...s}}catch(e){}
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify({zones:st.zones,log:st.log,sel:st.sel}))}catch(e){}};
+const save=msg=>{st.updated=Date.now();try{localStorage.setItem(KEY,JSON.stringify({zones:st.zones,log:st.log,removed:st.removed||[],sel:st.sel,updated:st.updated}))}catch(e){}if(msg)queueSync(msg)};
+const zname=id=>id==='all'?'all zones':(st.zones.find(z=>z.id===id)||{name:'?'}).name;
+
+// ---- GitHub sync: data.json in a private repo, written with a fine-grained token kept in this browser ----
+const GH='https://api.github.com/repos/mattcreaney/lawn-watering-data/contents/data.json';
+let tok='';try{tok=localStorage.getItem(KEY+'.tok')||''}catch(e){}
+let sha=null,syncQ=[],syncT=null,syncing=false,lastSync=null,syncErr='';
+const hdr=()=>({'Authorization':'Bearer '+tok,'Accept':'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'});
+const enc=t=>btoa(unescape(encodeURIComponent(t))),dec=b=>decodeURIComponent(escape(atob(b.replace(/\s/g,''))));
+function payload(){return JSON.stringify({version:1,updated:new Date().toISOString(),zones:st.zones,log:st.log.slice().sort((a,b)=>a.date.localeCompare(b.date)),removed:st.removed||[]},null,2)+'\n'}
+function mergeRemote(r,keepLocalZones){
+  const rem=new Set([...(st.removed||[]),...(r.removed||[])]),by={};
+  for(const e of [...(r.log||[]),...st.log])if(!rem.has(e.id))by[e.id]=e;
+  const rids=new Set((r.log||[]).map(e=>e.id));st.removed=[...rem];st.log=Object.values(by);
+  if(!keepLocalZones&&Array.isArray(r.zones)&&r.zones.length){st.zones=r.zones;if(!st.zones.some(z=>z.id===st.sel))st.sel=st.zones[0].id}
+  return st.log.some(e=>!rids.has(e.id))||st.removed.length>(r.removed||[]).length;
+}
+async function pull(){
+  const r=await fetch(GH+'?t='+Date.now(),{headers:hdr(),cache:'no-store'});
+  if(r.status===404){sha=null;return null}
+  if(r.status===401||r.status===403)throw new Error('token rejected ('+r.status+')');
+  if(!r.ok)throw new Error('GitHub '+r.status);
+  const j=await r.json();sha=j.sha;return JSON.parse(dec(j.content));
+}
+async function syncDown(){
+  if(!tok||syncing)return;syncing=true;syncErr='';renderSync('Checking GitHub…');
+  try{const r=await pull();const localExtra=r?mergeRemote(r,false):true;save();lastSync=new Date();
+    if(localExtra||!r)syncQ.push(r?'Merge entries from '+devName():'Create data file');
+    if(syncQ.length){syncing=false;await push();return}
+    render();}
+  catch(e){syncErr=e.message;if(/token rejected/.test(syncErr)){tok='';try{localStorage.removeItem(KEY+'.tok')}catch(x){}}}
+  syncing=false;renderSync();
+}
+function queueSync(msg){if(!tok){renderSync();return}syncQ.push(msg);clearTimeout(syncT);syncT=setTimeout(push,1500);renderSync('Saving to GitHub…')}
+async function push(){
+  if(!tok||syncing||!syncQ.length)return;syncing=true;syncErr='';
+  const msg=syncQ.length===1?syncQ[0]:syncQ.length+' changes: '+syncQ.join('; ');
+  for(let attempt=0;attempt<3;attempt++){
+    try{
+      const body={message:msg.slice(0,300),content:enc(payload())};if(sha)body.sha=sha;
+      const r=await fetch(GH,{method:'PUT',headers:{...hdr(),'Content-Type':'application/json'},body:JSON.stringify(body)});
+      if(r.status===409||r.status===422){const rem=await pull();if(rem)mergeRemote(rem,true);continue}
+      if(r.status===401||r.status===403)throw new Error('token rejected ('+r.status+')');
+      if(!r.ok)throw new Error('GitHub '+r.status);
+      const j=await r.json();sha=j.content.sha;syncQ=[];lastSync=new Date();break;
+    }catch(e){syncErr=e.message;break}
+  }
+  if(syncQ.length&&!syncErr)syncErr='could not save after 3 tries';
+  syncing=false;save();render();renderSync();
+}
+function devName(){const u=navigator.userAgent;return /iPhone|iPad/.test(u)?'iPhone/iPad':/Android/.test(u)?'Android':/Mac/.test(u)?'Mac':/Windows/.test(u)?'Windows PC':'a browser'}
+function renderSync(busy){
+  const b=$('syncbadge'),box=$('syncstate');if(!b||!box)return;
+  const t=lastSync?lastSync.toLocaleTimeString('en-AU',{hour:'numeric',minute:'2-digit'}):null;
+  if(!tok){b.textContent='Saved on this device';
+    box.innerHTML=(syncErr?'<p class="sstat bad">GitHub refused that token ('+esc(syncErr)+'). Check it has Contents read/write on lawn-watering-data.</p>':'')+'<p class="sstat">This device is not connected.</p><p class="sub" style="margin:4px 0 0">Changes are kept in this browser only until you connect.</p><label for="tokin" style="margin-top:12px">Fine-grained token</label><input id="tokin" type="password" autocomplete="off" placeholder="github_pat_…"><div class="syncrow"><button class="pri" type="button" id="tokgo">Connect</button></div>';
+    $('synchelp').style.display='';return}
+  $('synchelp').style.display='none';
+  const st2=syncErr?'<p class="sstat bad">Sync problem: '+esc(syncErr)+'</p>':busy?'<p class="sstat">'+esc(busy)+'</p>':'<p class="sstat ok">Synced'+(t?' at '+esc(t):'')+'</p>';
+  b.textContent=syncErr?'Sync problem':busy?'Syncing…':'Synced'+(t?' '+t:'');
+  box.innerHTML=st2+'<p class="sub" style="margin:4px 0 0">Connected to mattcreaney/lawn-watering-data. <a href="https://github.com/mattcreaney/lawn-watering-data/commits/main">See change history</a>.</p><div class="syncrow"><button type="button" id="syncnow">Sync now</button><button type="button" id="tokoff">Disconnect this device</button></div>';
+}
+$('syncstate').addEventListener('click',async e=>{
+  if(e.target.id==='tokgo'){const v=($('tokin').value||'').trim();if(!v)return;tok=v;try{localStorage.setItem(KEY+'.tok',v)}catch(x){}await syncDown()}
+  else if(e.target.id==='syncnow'){await syncDown()}
+  else if(e.target.id==='tokoff'){tok='';sha=null;try{localStorage.removeItem(KEY+'.tok')}catch(x){}renderSync()}
+});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&tok&&!syncQ.length)syncDown()});
 let wx=null,arch=null;
 
 function showErr(m){const e=$('err');e.textContent=m;e.style.display=m?'block':'none'}
@@ -407,10 +500,10 @@ function renderZones(){
    '<div class="hint">Holds '+r1(zp.TAW)+' mm usable water; refill after '+r1(zp.RAW)+' mm is used ('+Math.round(zp.p*100)+'%).</div></div></div></div>'}).join('');
 }
 $('zones').addEventListener('change',e=>{const f=e.target.dataset.f,card=e.target.closest('[data-id]');if(!f||!card)return;
-  const z=st.zones.find(x=>x.id===card.dataset.id);let v=e.target.value;if(['cool','root','rate','eff'].includes(f))v=+v;if(f==='name'&&!String(v).trim())v='Zone';z[f]=v;save();document.activeElement.blur();render()});
+  const z=st.zones.find(x=>x.id===card.dataset.id);let v=e.target.value;if(['cool','root','rate','eff'].includes(f))v=+v;if(f==='name'&&!String(v).trim())v='Zone';z[f]=v;save('Update '+z.name+': '+f+' = '+v);document.activeElement.blur();render()});
 $('zones').addEventListener('input',e=>{if(e.target.dataset.f==='cool'){const o=e.target.closest('.card').querySelector('[data-o=cool]');if(o)o.textContent=e.target.value+'%'}});
-$('zones').addEventListener('click',e=>{const id=e.target.dataset.del;if(!id)return;st.zones=st.zones.filter(z=>z.id!==id);st.log=st.log.filter(l=>l.zone!==id);if(st.sel===id)st.sel=st.zones[0].id;save();render()});
-$('addzone').addEventListener('click',()=>{const id='z'+Date.now().toString(36);st.zones.push({id,name:'New zone',cool:0,soil:'loam',root:200,rate:12,eff:80,qual:'standard'});save();render()});
+$('zones').addEventListener('click',e=>{const id=e.target.dataset.del;if(!id)return;const gone=zname(id);st.zones=st.zones.filter(z=>z.id!==id);st.log=st.log.filter(l=>l.zone!==id);if(st.sel===id)st.sel=st.zones[0].id;save('Remove zone '+gone);render()});
+$('addzone').addEventListener('click',()=>{const id='z'+Date.now().toString(36);st.zones.push({id,name:'New zone',cool:0,soil:'loam',root:200,rate:12,eff:80,qual:'standard'});save('Add zone');render()});
 $('zonetabs').addEventListener('click',e=>{const id=e.target.dataset&&e.target.dataset.z;if(!id)return;st.sel=id;save();render()});
 
 function renderLog(){
@@ -419,14 +512,15 @@ function renderLog(){
   const items=st.log.slice().sort((a,b)=>b.date.localeCompare(a.date)).slice(0,30);
   $('loglist').innerHTML=items.length?items.map(e=>'<li><span>'+esc(nice(e.date))+' · '+esc(zn(e.zone))+' · '+(e.kind==='reset'?'soil reset to full':e.mm!=null?esc(e.mm)+' mm':esc(e.min)+' min')+'</span><button type="button" data-rm="'+esc(e.id)+'">Remove</button></li>').join(''):'<li><span style="color:var(--mute)">Nothing logged yet. The model assumes no watering in the last 60 days.</span></li>';
 }
-$('loglist').addEventListener('click',e=>{const id=e.target.dataset.rm;if(!id)return;st.log=st.log.filter(l=>l.id!==id);save();render()});
+$('loglist').addEventListener('click',e=>{const id=e.target.dataset.rm;if(!id)return;const en=st.log.find(l=>l.id===id);st.log=st.log.filter(l=>l.id!==id);(st.removed=st.removed||[]).push(id);save('Remove log entry'+(en?' '+en.date+' '+zname(en.zone):''));render()});
 $('logform').addEventListener('submit',e=>{e.preventDefault();const v=+$('lamt').value;if(!(v>0)||!$('ldate').value)return;
-  const en={id:Date.now().toString(36),date:$('ldate').value,zone:$('lzone').value,kind:'water'};en[$('lunit').value]=v;st.log.push(en);save();render()});
-$('reset').addEventListener('click',()=>{const d=$('ldate').value||ds(new Date());st.log.push({id:Date.now().toString(36),date:d,zone:$('lzone').value,kind:'reset'});save();render()});
+  const en={id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),date:$('ldate').value,zone:$('lzone').value,kind:'water'};en[$('lunit').value]=v;st.log.push(en);save('Log watering '+en.date+', '+zname(en.zone)+', '+v+($('lunit').value==='mm'?' mm':' min'));render()});
+$('reset').addEventListener('click',()=>{const d=$('ldate').value||ds(new Date());st.log.push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),date:d,zone:$('lzone').value,kind:'reset'});save('Soil reset to full '+d+', '+zname($('lzone').value));render()});
 $('ldate').value=ds(new Date());
 $('refresh').addEventListener('click',async()=>{$('meta').textContent='Refreshing…';await loadWx(true);loadArch()});
-renderZones();renderLog();
+renderZones();renderLog();renderSync();
 loadWx(false).then(loadArch);
+if(tok)syncDown();
 }
 </script>
 </body>
