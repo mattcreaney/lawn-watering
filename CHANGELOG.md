@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.1.1 — unreleased
+
+- Fix: the root-zone tank's "% full" now includes watering logged for today (previously it showed the start of the day, so a log for today seemed to do nothing until tomorrow).
+
 ## v1.1.0 — unreleased
 
 - Sync zone settings and the watering log across devices by committing `data.json` to the private repo `mattcreaney/lawn-watering-data` with a per-device fine-grained token.
