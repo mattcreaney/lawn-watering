@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.3.0 — unreleased
+
+- Daily notification: "Turn on daily notifications" in the home-screen app subscribes the device to web push. The subscription is stored in `data.json` (synced), and a scheduled job in `lawn-watering-data` sends a short status around 5:40 am.
+- `sw.js` service worker shows pushed notifications and opens the app when one is tapped.
+- The watering model moved into `model.js`, shared by the page and the daily job, so both always give the same advice.
+- "Show today's status now" previews the notification on the device.
+
 ## v1.2.0 — unreleased
 
 - Installable as a home-screen app: app icon, web app manifest, iOS standalone mode (opens full-screen without Safari's bars) and safe-area padding under the iPhone status bar.
