@@ -185,6 +185,11 @@ label{font-size:14px;color:var(--mute);display:block}
       <p class="hint">The token stays in this browser's storage only; it can touch nothing but that one private repo. Revoke it on GitHub any time.</p>
     </div>
   </div>
+  <div class="card" style="margin-top:14px">
+    <b>Daily notification</b>
+    <p class="sub" style="margin:4px 0 0">A short status around 5:40 am each day: how full each zone is and when to water next. It's sent by a scheduled job in lawn-watering-data, to each device you turn it on for.</p>
+    <div id="pushstate" style="margin-top:10px"></div>
+  </div>
 </div></section>
 
 <style>
@@ -208,12 +213,12 @@ footer{font-size:13px;color:var(--mute)}footer a{color:inherit}
   <footer style="margin-top:20px">Weather: <a href="https://open-meteo.com/">Open-Meteo</a> forecast and ERA5 archive (CC BY 4.0), for Toolamba (−36.488, 145.336). Recent days use model analysis, not the Shepparton gauge. Settings and log sync to a private GitHub repo when this device is connected, and are also kept in this browser.</footer>
 </div></section>
 
+<script src="model.js"></script>
 <script>
 {
-const LOC={name:'Toolamba',lat:-36.488,lon:145.336};
+const M=LawnModel,LOC=M.LOC;
 const KEY='toolambaWatering.v1';
-const SOILS={sand:{n:'Sand',awc:60,inf:30},lsand:{n:'Loamy sand',awc:90,inf:25},sloam:{n:'Sandy loam',awc:120,inf:18},loam:{n:'Loam',awc:160,inf:12},cloam:{n:'Clay loam',awc:170,inf:7},clay:{n:'Clay',awc:160,inf:4}};
-const QUAL={lean:{n:'Lean: keep it alive, accept some browning',k:0.85,p:0.1},standard:{n:'Standard home lawn',k:1,p:0},lush:{n:'Lush and green, high use',k:1.15,p:-0.1}};
+const SOILS=M.SOILS,QUAL=M.QUAL;
 const DEFZONES=[{id:'z1',name:'Kikuyu lawn',cool:0,soil:'loam',root:200,rate:12,eff:80,qual:'standard'},{id:'z2',name:'Mixed patches',cool:50,soil:'loam',root:150,rate:12,eff:80,qual:'standard'}];
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -225,9 +230,9 @@ const addD=(s,n)=>{const d=pd(s);d.setDate(d.getDate()+n);return ds(d)};
 const nice=s=>{const d=pd(s);return DN[d.getDay()]+' '+d.getDate()+' '+MN[d.getMonth()]};
 const hh=h=>{const a=h%12||12;return a+(h<12?' am':' pm')};
 
-let st={zones:DEFZONES.map(z=>({...z})),log:[],removed:[],sel:'z1'};
+let st={zones:DEFZONES.map(z=>({...z})),log:[],removed:[],push:[],sel:'z1'};
 try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s&&Array.isArray(s.zones)&&s.zones.length)st={...st,...s}}catch(e){}
-const save=msg=>{st.updated=Date.now();try{localStorage.setItem(KEY,JSON.stringify({zones:st.zones,log:st.log,removed:st.removed||[],sel:st.sel,updated:st.updated}))}catch(e){}if(msg)queueSync(msg)};
+const save=msg=>{st.updated=Date.now();try{localStorage.setItem(KEY,JSON.stringify({zones:st.zones,log:st.log,removed:st.removed||[],push:st.push||[],sel:st.sel,updated:st.updated}))}catch(e){}if(msg)queueSync(msg)};
 const zname=id=>id==='all'?'all zones':(st.zones.find(z=>z.id===id)||{name:'?'}).name;
 
 // ---- GitHub sync: data.json in a private repo, written with a fine-grained token kept in this browser ----
@@ -236,13 +241,15 @@ let tok='';try{tok=localStorage.getItem(KEY+'.tok')||''}catch(e){}
 let sha=null,syncQ=[],syncT=null,syncing=false,lastSync=null,syncErr='';
 const hdr=()=>({'Authorization':'Bearer '+tok,'Accept':'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'});
 const enc=t=>btoa(unescape(encodeURIComponent(t))),dec=b=>decodeURIComponent(escape(atob(b.replace(/\s/g,''))));
-function payload(){return JSON.stringify({version:1,updated:new Date().toISOString(),zones:st.zones,log:st.log.slice().sort((a,b)=>a.date.localeCompare(b.date)),removed:st.removed||[]},null,2)+'\n'}
+function payload(){return JSON.stringify({version:1,updated:new Date().toISOString(),zones:st.zones,log:st.log.slice().sort((a,b)=>a.date.localeCompare(b.date)),removed:st.removed||[],push:st.push||[]},null,2)+'\n'}
 function mergeRemote(r,keepLocalZones){
   const rem=new Set([...(st.removed||[]),...(r.removed||[])]),by={};
   for(const e of [...(r.log||[]),...st.log])if(!rem.has(e.id))by[e.id]=e;
   const rids=new Set((r.log||[]).map(e=>e.id));st.removed=[...rem];st.log=Object.values(by);
+  const pb={},rp=new Set((r.push||[]).map(x=>x.endpoint));for(const x of [...(r.push||[]),...(st.push||[])])if(!rem.has('push:'+x.endpoint))pb[x.endpoint]=x;st.push=Object.values(pb);
+  const pushExtra=st.push.some(x=>!rp.has(x.endpoint));
   if(!keepLocalZones&&Array.isArray(r.zones)&&r.zones.length){st.zones=r.zones;if(!st.zones.some(z=>z.id===st.sel))st.sel=st.zones[0].id}
-  return st.log.some(e=>!rids.has(e.id))||st.removed.length>(r.removed||[]).length;
+  return pushExtra||st.log.some(e=>!rids.has(e.id))||st.removed.length>(r.removed||[]).length;
 }
 async function pull(){
   const r=await fetch(GH+'?t='+Date.now(),{headers:hdr(),cache:'no-store'});
@@ -297,17 +304,56 @@ $('syncstate').addEventListener('click',async e=>{
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&tok&&!syncQ.length)syncDown()});
 let wx=null,arch=null;
 
+// ---- Daily notifications (web push) ----
+const VAPID='BN0OeUV8067yRgpX_G-3HLpkngepVQBJdx1ODvt9ckirgdcPwHn8DDpMwGzwfzpH_NNXXQwSYKHWvY8t6XP3GGs';
+let swReg=null,mySub=null,pushMsg='';
+const b64u=s=>{const p='='.repeat((4-s.length%4)%4),b=atob((s+p).replace(/-/g,'+').replace(/_/g,'/'));return Uint8Array.from(b,c=>c.charCodeAt(0))};
+const standalone=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+async function initPush(){
+  if('serviceWorker' in navigator){try{swReg=await navigator.serviceWorker.register('sw.js');await navigator.serviceWorker.ready;if(swReg.pushManager)mySub=await swReg.pushManager.getSubscription()}catch(e){}}
+  renderPush();
+}
+function renderPush(){
+  const box=$('pushstate');if(!box)return;
+  const ios=/iPhone|iPad/.test(navigator.userAgent),can=swReg&&'PushManager' in window&&'Notification' in window;
+  const on=mySub&&(st.push||[]).some(x=>x.endpoint===mySub.endpoint);
+  let h='';
+  if(!can)h='<p class="sstat">'+(ios&&!standalone()?'Open this from your home-screen icon to turn on notifications. iPhones only allow them in home-screen apps.':'This browser can\'t receive push notifications.')+'</p>';
+  else if(!tok)h='<p class="sstat">Connect this device to GitHub first (above). The daily job reads where to send from your data repo.</p>';
+  else if(on)h='<p class="sstat ok">On for this device ('+esc(devName())+').</p><div class="syncrow"><button type="button" id="pushprev">Show today\'s status now</button><button type="button" id="pushoff">Turn off</button></div>';
+  else h=(typeof Notification!=='undefined'&&Notification.permission==='denied'?'<p class="sstat bad">Notifications are blocked for this app. Turn them on in your phone\'s Settings → Notifications → Watering, then try again.</p>':'')+'<div class="syncrow"><button class="pri" type="button" id="pushon">Turn on daily notifications</button></div>';
+  const others=(st.push||[]).filter(x=>!mySub||x.endpoint!==mySub.endpoint).length;
+  if(others)h+='<p class="hint">Also on for '+others+' other device'+(others>1?'s':'')+'.</p>';
+  if(pushMsg)h+='<p class="hint">'+esc(pushMsg)+'</p>';
+  box.innerHTML=h;
+}
+async function previewNote(){
+  if(!wx||!swReg)return;const m=M.summary(st.zones,wx,st.log);
+  try{await swReg.showNotification(m.title,{body:m.body,icon:'apple-touch-icon.png',tag:'daily-status',data:{url:'./'}});pushMsg='Preview sent. The daily one will look like that.'}catch(e){pushMsg='Could not show a notification: '+e.message}
+  renderPush();
+}
+$('pushstate').addEventListener('click',async e=>{
+  if(e.target.id==='pushon'){
+    try{const perm=await Notification.requestPermission();if(perm!=='granted'){pushMsg='Permission was not given.';renderPush();return}
+      mySub=await swReg.pushManager.getSubscription()||await swReg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64u(VAPID)});
+      const j=mySub.toJSON();st.push=(st.push||[]).filter(x=>x.endpoint!==j.endpoint);st.push.push({endpoint:j.endpoint,keys:j.keys,device:devName(),added:ds(new Date())});
+      st.removed=(st.removed||[]).filter(x=>x!=='push:'+j.endpoint);
+      save('Turn on daily notifications for '+devName());pushMsg='';await previewNote();}
+    catch(err){pushMsg='Could not turn on notifications: '+err.message;renderPush()}
+  }else if(e.target.id==='pushoff'){
+    const ep=mySub&&mySub.endpoint;try{if(mySub)await mySub.unsubscribe()}catch(x){}mySub=null;
+    if(ep){st.push=(st.push||[]).filter(x=>x.endpoint!==ep);(st.removed=st.removed||[]).push('push:'+ep)}
+    save('Turn off daily notifications for '+devName());pushMsg='Turned off for this device.';renderPush();
+  }else if(e.target.id==='pushprev')previewNote();
+});
+
 function showErr(m){const e=$('err');e.textContent=m;e.style.display=m?'block':'none'}
 
 async function getJSON(url){const r=await fetch(url);if(!r.ok)throw new Error('HTTP '+r.status);return r.json()}
 async function loadWx(force){
   if(!force){try{const c=JSON.parse(localStorage.getItem(KEY+'.wx')||'null');if(c&&Date.now()-c.at<3600e3){wx=c.d;render();}}catch(e){}}
   if(wx&&!force)return;
-  const u='https://api.open-meteo.com/v1/forecast?latitude='+LOC.lat+'&longitude='+LOC.lon+
-   '&daily=et0_fao_evapotranspiration,precipitation_sum,precipitation_probability_max,temperature_2m_max,temperature_2m_min,wind_speed_10m_max'+
-   '&hourly=precipitation_probability,wind_speed_10m,temperature_2m'+
-   '&current=temperature_2m,relative_humidity_2m,precipitation,wind_speed_10m'+
-   '&past_days=60&forecast_days=14&timezone=Australia%2FMelbourne';
+  const u=M.forecastUrl();
   try{wx=await getJSON(u);showErr('');try{localStorage.setItem(KEY+'.wx',JSON.stringify({at:Date.now(),d:wx}))}catch(e){}render();}
   catch(e){if(!wx){showErr('Could not reach Open-Meteo ('+e.message+'). If you are viewing this inside the Claude app\'s preview, that preview blocks outside connections: download the file and open it in Chrome, Edge or Safari instead. Otherwise check your internet connection and press Refresh.');$('meta').textContent='Weather unavailable';}}
 }
@@ -320,58 +366,9 @@ async function loadArch(){
   catch(e){$('hist').innerHTML='<div class="card">Weather history could not be loaded ('+esc(e.message)+'). The recommendation above doesn\'t need it.</div>'}
 }
 
-function zoneParams(z){const s=SOILS[z.soil]||SOILS.loam,q=QUAL[z.qual]||QUAL.standard,c=(+z.cool||0)/100;
-  const TAW=s.awc*(+z.root||150)/1000,p=Math.min(.6,Math.max(.3,.5-.1*c+q.p));return{TAW,RAW:TAW*p,p,c,q,s}}
-function kc(zp,tmean){const dorm=tmean<=10?.4:tmean>=16?1:.4+.6*(tmean-10)/6;return zp.q.k*((1-zp.c)*.6*dorm+zp.c*.8)}
-function appliedMm(e,z){return e.mm!=null?+e.mm:(+e.min||0)/60*(+z.rate||12)}
-
-function simulate(z,extra){
-  const d=wx.daily,zp=zoneParams(z),today=wx.current.time.slice(0,10),ti=d.time.indexOf(today);
-  let D=0;const days=[];
-  for(let i=0;i<d.time.length;i++){
-    const t=d.time[i],fc=i>=ti,et0=d.et0_fao_evapotranspiration[i]||0,tmax=d.temperature_2m_max[i],tmin=d.temperature_2m_min[i];
-    const k=kc(zp,(tmax+tmin)/2),etc=et0*k;
-    let rain=d.precipitation_sum[i]||0,prob=d.precipitation_probability_max[i];
-    let rexp=rain;if(fc){rexp=rain*(prob==null?.7:prob/100)*(i-ti>7?.7:1)}
-    const peff=rexp<2?0:rexp*.9;
-    let irr=0,reset=false;
-    for(const e of st.log)if(e.date===t&&(e.zone==='all'||e.zone===z.id)){if(e.kind==='reset')reset=true;else irr+=appliedMm(e,z)*(+z.eff||80)/100}
-    if(extra&&extra[t])irr+=extra[t];
-    if(reset)D=0;
-    const Ds=D,ks=D>zp.RAW?Math.max(0,(zp.TAW-D)/(zp.TAW-zp.RAW)):1;
-    D=Math.min(zp.TAW,Math.max(0,D-peff-irr+etc*ks));
-    days.push({t,fc,et0,k,etc,rain,rexp,prob,peff,irr,Ds,De:D,tmax,tmin,reset,i});
-  }
-  return{days,zp,ti,today};
-}
-
-function bestHour(date,minutes){
-  const h=wx.hourly;let best=null;
-  for(let H=4;H<=9;H++){
-    if(H+minutes/60>10.01&&H>4)continue;
-    const idx=h.time.indexOf(date+'T'+String(H).padStart(2,'0')+':00');if(idx<0)continue;
-    const sc=(h.wind_speed_10m[idx]||0)+(h.precipitation_probability[idx]||0)*.15+Math.abs(H-5.5)*.6;
-    if(!best||sc<best.sc)best={H,sc,w:h.wind_speed_10m[idx]};
-  }
-  return best||{H:5,w:null};
-}
-
-function advise(z){
-  const s=simulate(z),{days,zp,ti}=s,nowH=+wx.current.time.slice(11,13);
-  let k=-1;for(let i=ti;i<days.length;i++)if(days[i].De>zp.RAW){k=i;break}
-  const res={s,k,kind:'hold'};
-  if(k<0){res.kind='none';return res}
-  let wd=k;
-  if(wd===ti&&nowH>=9)wd=Math.min(ti+1,days.length-1);
-  const net=Math.max(days[wd].Ds,zp.RAW*.6),gross=net/((+z.eff||80)/100),mins=Math.round(gross/(+z.rate||12)*60/5)*5;
-  let wait=null;
-  for(let j=wd;j<=Math.min(k+2,days.length-1);j++){const dd=days[j];if((dd.prob||0)>=70&&dd.rain*.9>=net*.5&&j>ti){wait=dd;break}}
-  const late=wd!==k;
-  const bh=bestHour(days[wd].t,mins);
-  const ex={};ex[days[wd].t]=net;const s2=simulate(z,ex);let k2=-1;for(let i=wd+1;i<s2.days.length;i++)if(s2.days[i].De>zp.RAW){k2=i;break}
-  Object.assign(res,{kind:wait?'wait':(wd===ti?'today':'later'),wd,net,gross,mins,wait,bh,late,next:k2>0?s2.days[k2].t:null,severe:days[ti].Ds>zp.TAW*.8});
-  return res;
-}
+const zoneParams=M.zoneParams,kc=M.kc;
+const simulate=(z,extra)=>M.simulate(z,wx,st.log,extra);
+const advise=z=>M.advise(z,wx,st.log);
 
 function tankSVG(z,a){
   const{zp,days,ti}=a.s,td=days[ti],D=Math.max(0,td.Ds-td.irr),frac=1-D/zp.TAW,rf=1-zp.p;
@@ -439,7 +436,7 @@ function render(){
     (go?'<span class="flag">Water from '+hh(a.bh.H)+'</span>':'')+'</div>'}).join('');
   $('chartsub').textContent=z.name+': the root zone holds '+r1(zp.TAW)+' mm of usable water, and the grass should be watered before '+r1(zp.RAW)+' mm of it is used.';
   chartData={days,zp,ti};drawChart();
-  renderLog();renderZones();
+  renderLog();renderZones();renderPush();
   if(arch)renderHist();
 }
 
@@ -525,7 +522,7 @@ $('logform').addEventListener('submit',e=>{e.preventDefault();const v=+$('lamt')
 $('reset').addEventListener('click',()=>{const d=$('ldate').value||ds(new Date());st.log.push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),date:d,zone:$('lzone').value,kind:'reset'});save('Soil reset to full '+d+', '+zname($('lzone').value));render()});
 $('ldate').value=ds(new Date());
 $('refresh').addEventListener('click',async()=>{$('meta').textContent='Refreshing…';await loadWx(true);loadArch()});
-renderZones();renderLog();renderSync();
+renderZones();renderLog();renderSync();initPush();
 loadWx(false).then(loadArch);
 if(tok)syncDown();
 }

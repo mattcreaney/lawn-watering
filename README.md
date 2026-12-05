@@ -21,6 +21,14 @@ Zone settings and the watering log are saved in the browser. When a device is co
 
 The token needs only **Contents: read and write** on `lawn-watering-data`. It is stored in that device's browser and never in this repo.
 
+## Daily notification
+
+In the home-screen app, **Turn on daily notifications** subscribes that device to web push. The subscription is saved to `data.json` with the rest of your data. A scheduled GitHub Action in `lawn-watering-data` sends a short status around 5:40 am Melbourne time.
+
+- `model.js`: the watering model, shared by the page and the daily job (the job downloads it from this site, so both always agree).
+- `sw.js`: the service worker that shows the notification and opens the app when it is tapped.
+- The VAPID public key is in `index.html` and `send.mjs`; the private key is the `VAPID_PRIVATE_KEY` Actions secret in `lawn-watering-data`.
+
 ## Development workflow
 
 - `main` is what GitHub Pages serves. Don't commit directly to it.
