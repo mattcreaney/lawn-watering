@@ -1,8 +1,12 @@
 # Changelog
 
+## v1.3.1 — unreleased
+
+- Daily notification now arrives at about 7 am (was 5:40 am); page text updated to match the schedule in `lawn-watering-data`.
+
 ## v1.3.0 — unreleased
 
-- Daily notification: "Turn on daily notifications" in the home-screen app subscribes the device to web push. The subscription is stored in `data.json` (synced), and a scheduled job in `lawn-watering-data` sends a short status around 5:40 am.
+- Daily notification: "Turn on daily notifications" in the home-screen app subscribes the device to web push. The subscription is stored in `data.json` (synced), and a scheduled job in `lawn-watering-data` sends a short status each morning.
 - `sw.js` service worker shows pushed notifications and opens the app when one is tapped.
 - The watering model moved into `model.js`, shared by the page and the daily job, so both always give the same advice.
 - "Show today's status now" previews the notification on the device.

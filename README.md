@@ -23,7 +23,7 @@ The token needs only **Contents: read and write** on `lawn-watering-data`. It is
 
 ## Daily notification
 
-In the home-screen app, **Turn on daily notifications** subscribes that device to web push. The subscription is saved to `data.json` with the rest of your data. A scheduled GitHub Action in `lawn-watering-data` sends a short status around 5:40 am Melbourne time.
+In the home-screen app, **Turn on daily notifications** subscribes that device to web push. The subscription is saved to `data.json` with the rest of your data. A scheduled GitHub Action in `lawn-watering-data` sends a short status at about 7 am Melbourne time.
 
 - `model.js`: the watering model, shared by the page and the daily job (the job downloads it from this site, so both always agree).
 - `sw.js`: the service worker that shows the notification and opens the app when it is tapped.
