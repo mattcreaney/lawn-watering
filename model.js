@@ -16,7 +16,7 @@
   function forecastUrl() {
     return 'https://api.open-meteo.com/v1/forecast?latitude=' + LOC.lat + '&longitude=' + LOC.lon +
       '&daily=et0_fao_evapotranspiration,precipitation_sum,precipitation_probability_max,temperature_2m_max,temperature_2m_min,wind_speed_10m_max' +
-      '&hourly=precipitation_probability,wind_speed_10m,temperature_2m' +
+      '&hourly=precipitation,precipitation_probability,wind_speed_10m,temperature_2m' +
       '&current=temperature_2m,relative_humidity_2m,precipitation,wind_speed_10m' +
       '&past_days=60&forecast_days=14&timezone=' + encodeURIComponent(LOC.tz);
   }
@@ -38,8 +38,9 @@
 
   // opts.obs: { 'YYYY-MM-DD': { rain, et0 } } observed weather (SILO) used for past days.
   // opts.dry: Set of dates whose forecast rain is ignored (what-if: the rain doesn't come).
+  // opts.live: { date, rain, asOf: 'HH:MM' } rain measured so far today (Shepparton Airport, on demand).
   function simulate(z, wx, log, extra, opts) {
-    const obs = (opts && opts.obs) || null, dry = (opts && opts.dry) || null;
+    const obs = (opts && opts.obs) || null, dry = (opts && opts.dry) || null, live = (opts && opts.live) || null;
     const d = wx.daily, zp = zoneParams(z), today = wx.current.time.slice(0, 10), ti = d.time.indexOf(today);
     let D = 0; const days = [];
     for (let i = 0; i < d.time.length; i++) {
@@ -56,9 +57,18 @@
         else if (e.kind === 'check') check = e.level;
         else irr += appliedMm(e, z) * (+z.eff || 80) / 100;
       }
-      if (gauge != null && i <= ti) { rain = gauge; src = 'gauge'; }
+      let nowRain = 0;
+      if (gauge != null && i <= ti) { rain = gauge; src = 'gauge'; if (i === ti) nowRain = gauge; }
       const k = kc(zp, (tmax + tmin) / 2), etc = et0 * k;
       let rexp = rain; if (fc && src !== 'gauge') rexp = rain * (prob == null ? 0.7 : prob / 100) * (i - ti > 7 ? 0.7 : 1);
+      if (i === ti && src !== 'gauge' && live && live.date === t && live.rain != null) {
+        // Today: rain measured so far, plus the forecast for the hours still to come (weighted by chance).
+        const H = +String(live.asOf || '00:00').slice(0, 2), h = wx.hourly || {};
+        let rest = 0;
+        if (h.precipitation) { for (let x = H + 1; x <= 23; x++) { const j = (h.time || []).indexOf(t + 'T' + String(x).padStart(2, '0') + ':00'); if (j >= 0) rest += (h.precipitation[j] || 0) * ((h.precipitation_probability[j] ?? 70) / 100); } }
+        else rest = rexp * (23 - H) / 24;
+        rexp = +live.rain + rest; rain = +live.rain + rest; nowRain = +live.rain; src = 'live';
+      }
       if (dry && dry.has(t) && src !== 'gauge') rexp = 0;
       const peff = rexp < 2 ? 0 : rexp * 0.9;
       if (extra && extra[t]) irr += extra[t];
@@ -66,7 +76,7 @@
       if (check && CHECKS[check]) D = Math.min(zp.TAW, CHECKS[check].d(zp));
       const Ds = D, ks = D > zp.RAW ? Math.max(0, (zp.TAW - D) / (zp.TAW - zp.RAW)) : 1;
       D = Math.min(zp.TAW, Math.max(0, D - peff - irr + etc * ks));
-      days.push({ t, fc, et0, k, etc, rain, rexp, prob, peff, irr, Ds, De: D, tmax, tmin, reset, check, src, i });
+      days.push({ t, fc, et0, k, etc, rain, rexp, prob, peff, irr, Ds, De: D, tmax, tmin, reset, check, src, nowRain, peffNow: nowRain < 2 ? 0 : nowRain * 0.9, i });
     }
     return { days, zp, ti, today };
   }
@@ -106,8 +116,8 @@
     return res;
   }
 
-  // Root zone % full right now: start of today minus watering logged today.
-  function fullNow(a) { const { days, zp, ti } = a.s, td = days[ti]; return Math.round((1 - Math.max(0, td.Ds - td.irr) / zp.TAW) * 100); }
+  // Root zone % full right now: start of today minus watering logged today and rain measured so far today.
+  function fullNow(a) { const { days, zp, ti } = a.s, td = days[ti]; return Math.round((1 - Math.max(0, td.Ds - td.irr - (td.peffNow || 0)) / zp.TAW) * 100); }
 
   // Short daily status for a notification: { title, body }.
   function summary(zones, wx, log, opts) {

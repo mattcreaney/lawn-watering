@@ -71,6 +71,7 @@ label{font-size:14px;color:var(--mute);display:block}
 .notes{margin:0;padding-left:18px;color:var(--mute);font-size:15px}.notes li{margin:4px 0}
 .zonetabs{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
 .zonetabs button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.livebox{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin-top:16px;font-size:15px;color:var(--mute)}.livebox b{color:var(--ink)}
 .err{background:light-dark(#fdebd9,#3a2614);color:var(--warn);border-radius:10px;padding:12px 14px;margin-top:12px;display:none}
 @media(max-width:760px){.hero{grid-template-columns:1fr}.tankbox{max-width:340px;margin:0 auto;aspect-ratio:1/1}}
 </style>
@@ -84,6 +85,7 @@ label{font-size:14px;color:var(--mute);display:block}
       <p class="what">Current conditions, a 14-day forecast and 60 days of recent weather are being loaded.</p>
     </div>
   </div>
+  <div class="livebox" id="livebox"><button type="button" id="rainnow">Check rain now</button><span id="livemsg">Rain so far today at Shepparton Airport (8 km away), on request.</span></div>
   <div class="err" id="err"></div>
 </div></section>
 
@@ -212,6 +214,7 @@ footer{font-size:13px;color:var(--mute)}footer a{color:inherit}
       <li><b>How much</b>: enough to refill the tank, divided by your sprinkler efficiency, then turned into minutes using your sprinkler rate.</li>
       <li><b>Past weather</b>: once a device is connected, past days use <b>observed</b> rain and FAO-56 ET₀ from SILO (Queensland Government), interpolated from Bureau of Meteorology stations onto a 5 km grid at Toolamba. Without that, or for days SILO hasn't reached yet, past days use Open-Meteo's model data. SILO rain is read at 9 am, so it is moved back to the day it mostly fell.</li>
       <li><b>Your own readings beat everything</b>: a rain gauge entry replaces the rain for that day. A soil check sets the root zone to what you found at the start of that day, before any watering logged for that day: soaked = full, moist = halfway to the refill point, drying = at the refill point, stressed = well past it.</li>
+      <li><b>Check rain now</b> starts a one-off job in lawn-watering-data. The job reads today's rain so far at the Bureau's Shepparton Airport station, about 8 km away. Today's rain then becomes that measured amount plus the forecast for the remaining hours, weighted by chance. Your own gauge reading still wins, and the next day SILO's observed figure takes over.</li>
       <li>The model starts 60 days back with the soil full. Watering logs, gauge readings and soil checks keep it honest.</li>
     </ul>
   </details>
@@ -265,14 +268,21 @@ async function pull(){
 }
 // Observed weather (SILO) written to obs.json in the data repo by its 'Observed weather' workflow.
 let obs=null;try{obs=JSON.parse(localStorage.getItem(KEY+'.obs')||'null')}catch(e){}
-const mopts=()=>({obs:obs&&obs.days||null});
+let live=null;try{live=JSON.parse(localStorage.getItem(KEY+'.live')||'null')}catch(e){}
+const liveToday=()=>live&&live.ok&&wx&&live.date===wx.current.time.slice(0,10)?live:null;
+const mopts=()=>({obs:obs&&obs.days||null,live:liveToday()});
+async function pullLive(){
+  try{const r=await fetch(GH.replace('data.json','live.json')+'?t='+Date.now(),{headers:hdr(),cache:'no-store'});if(!r.ok)return null;
+    const j=await r.json();return JSON.parse(dec(j.content))}catch(e){return null}
+}
+const setLive=l=>{live=l;try{localStorage.setItem(KEY+'.live',JSON.stringify(l))}catch(e){}};
 async function pullObs(){
   try{const r=await fetch(GH.replace('data.json','obs.json')+'?t='+Date.now(),{headers:hdr(),cache:'no-store'});if(!r.ok)return;
     const j=await r.json(),o=JSON.parse(dec(j.content));if(o&&o.days){obs=o;try{localStorage.setItem(KEY+'.obs',JSON.stringify(o))}catch(e){}}}catch(e){}
 }
 async function syncDown(){
   if(!tok||syncing)return;syncing=true;syncErr='';renderSync('Checking GitHub…');
-  try{const r=await pull();await pullObs();const localExtra=r?mergeRemote(r,false):true;save();lastSync=new Date();
+  try{const r=await pull();await pullObs();const lv=await pullLive();if(lv&&(!live||lv.fetched>live.fetched))setLive(lv);const localExtra=r?mergeRemote(r,false):true;save();lastSync=new Date();
     if(localExtra||!r)syncQ.push(r?'Merge entries from '+devName():'Create data file');
     if(syncQ.length){syncing=false;await push();return}
     render();}
@@ -359,6 +369,37 @@ $('pushstate').addEventListener('click',async e=>{
   }else if(e.target.id==='pushprev')previewNote();
 });
 
+// ---- Check rain now: runs the 'Live rain' workflow in lawn-watering-data once, then reads live.json ----
+let liveBusy=false,liveNote='';
+function renderLive(){
+  const m=$('livemsg'),b=$('rainnow');if(!m||!b)return;b.disabled=liveBusy;
+  if(liveNote){m.textContent=liveNote;return}
+  const l=liveToday(),when=x=>new Date(x).toLocaleTimeString('en-AU',{hour:'numeric',minute:'2-digit'});
+  if(live&&!live.ok&&wx&&live.date===wx.current.time.slice(0,10))m.textContent='Last check failed: '+live.message;
+  else if(l)m.innerHTML='Rain today at Shepparton Airport: <b>'+esc(l.rain)+' mm</b> to '+esc(l.asOf)+' · checked '+esc(when(l.fetched))+'. Counted in today\'s figures.';
+  else m.textContent='Rain so far today at Shepparton Airport (8 km away), on request.';
+}
+async function checkRain(){
+  if(liveBusy)return;
+  if(!tok){liveNote='Connect this device to GitHub first (Sync across devices, below).';renderLive();liveNote='';return}
+  liveBusy=true;const t0=Date.now();liveNote='Asking GitHub to read Shepparton Airport…';renderLive();
+  try{
+    const r=await fetch('https://api.github.com/repos/mattcreaney/lawn-watering-data/actions/workflows/live-rain.yml/dispatches',{method:'POST',headers:{...hdr(),'Content-Type':'application/json'},body:JSON.stringify({ref:'main'})});
+    if(r.status===403||r.status===404||r.status===401)throw new Error('GitHub refused (HTTP '+r.status+'). Your token needs Actions: Read and write on lawn-watering-data. Edit it under GitHub → Settings → Developer settings → Fine-grained tokens.');
+    if(!r.ok)throw new Error('GitHub returned HTTP '+r.status+'.');
+    let got=null;
+    for(let i=0;i<30&&!got;i++){
+      await new Promise(res=>setTimeout(res,4000));
+      liveNote='Waiting for the reading… '+Math.round((Date.now()-t0)/1000)+' s';renderLive();
+      const l=await pullLive();if(l&&Date.parse(l.fetched)>t0-5000)got=l;
+    }
+    if(!got)throw new Error('No reading after 2 minutes. GitHub may be slow; try again shortly.');
+    setLive(got);liveNote='';
+  }catch(e){liveNote=e.message}
+  liveBusy=false;render();renderLive();if(liveNote)setTimeout(()=>{liveNote='';renderLive()},20000);
+}
+$('rainnow').addEventListener('click',checkRain);
+
 function showErr(m){const e=$('err');e.textContent=m;e.style.display=m?'block':'none'}
 
 async function getJSON(url){const r=await fetch(url);if(!r.ok)throw new Error('HTTP '+r.status);return r.json()}
@@ -383,7 +424,7 @@ const simulate=(z,extra)=>M.simulate(z,wx,st.log,extra,mopts());
 const advise=z=>M.advise(z,wx,st.log,mopts());
 
 function tankSVG(z,a){
-  const{zp,days,ti}=a.s,td=days[ti],D=Math.max(0,td.Ds-td.irr),frac=1-D/zp.TAW,rf=1-zp.p;
+  const{zp,days,ti}=a.s,td=days[ti],D=Math.max(0,td.Ds-td.irr-(td.peffNow||0)),frac=1-D/zp.TAW,rf=1-zp.p;
   const W=400,H=520,x0=40,x1=360,y0=90,y1=470,yl=y=>y0+(1-y)*(y1-y0);
   const wl=yl(frac),rl=yl(rf);
   let blades='';for(let i=0;i<46;i++){const x=x0+4+i*(x1-x0-8)/45,h=22+((i*37)%19),lean=((i*13)%9)-4;blades+='<path d="M'+x+' '+y0+' q'+(lean/2)+' -'+(h/2)+' '+lean+' -'+h+'" stroke="var(--leaf)" stroke-width="3.2" fill="none" stroke-linecap="round"/>'}
@@ -403,7 +444,7 @@ function tankSVG(z,a){
    '<rect x="'+(x0+10)+'" y="'+(Math.min(wl,y1-60)+10)+'" width="150" height="50" rx="8" fill="var(--card)" opacity=".92"/>'+
    '<text x="'+(x0+22)+'" y="'+(Math.min(wl,y1-60)+33)+'" font-size="20" font-weight="600" font-family="Sora,sans-serif" fill="var(--water)">'+Math.round(frac*100)+'% full</text>'+
    '<text x="'+(x0+22)+'" y="'+(Math.min(wl,y1-60)+52)+'" font-size="13" fill="var(--ink)">'+r1(zp.TAW-D)+' of '+r1(zp.TAW)+' mm</text>'+
-   '<text x="200" y="'+(y1+40)+'" text-anchor="middle" font-size="14" fill="var(--mute)">'+esc(z.root)+' mm root zone · '+esc((SOILS[z.soil]||SOILS.loam).n.toLowerCase())+(td.irr>0?' · incl. today\'s watering':'')+'</text></svg>';
+   '<text x="200" y="'+(y1+40)+'" text-anchor="middle" font-size="14" fill="var(--mute)">'+esc(z.root)+' mm root zone · '+esc((SOILS[z.soil]||SOILS.loam).n.toLowerCase())+(td.irr>0||td.peffNow>0?' · incl. today\'s '+(td.irr>0&&td.peffNow>0?'rain and watering':td.irr>0?'watering':'rain'):'')+'</text></svg>';
 }
 
 function render(){
@@ -451,7 +492,7 @@ function render(){
   const lastObs=obs&&obs.days?Object.keys(obs.days).filter(t=>t<today).sort().pop():null;
   $('chartsub').textContent=(lastObs?'Past rain and ET₀ observed (SILO) to '+nice(lastObs)+'. ':'Past days use model weather (connect a device to load observed data). ')+z.name+': the root zone holds '+r1(zp.TAW)+' mm of usable water, and the grass should be watered before '+r1(zp.RAW)+' mm of it is used.';
   chartData={days,zp,ti};drawChart();
-  renderLog();renderZones();renderPush();
+  renderLog();renderZones();renderPush();renderLive();
   if(arch)renderHist();
 }
 
@@ -479,7 +520,7 @@ const ro=new ResizeObserver(drawChart);ro.observe(chartEl);
 function readAt(ev){if(!chartData)return;const{days,zp}=chartData,W=chartEl.clientWidth,L=W<520?30:40,bw=(W-L-10)/days.length;
   const rect=chartEl.getBoundingClientRect(),i=Math.max(0,Math.min(days.length-1,Math.floor((ev.clientX-rect.left-L)/bw))),d=days[i];
   const cur=chartEl.querySelector('#cur');if(cur){cur.setAttribute('x1',L+i*bw+bw/2);cur.setAttribute('x2',L+i*bw+bw/2);cur.setAttribute('opacity','.4')}
-  const SRC={observed:'observed (SILO)',gauge:'your gauge',model:'model',forecast:'forecast'};
+  const SRC={observed:'observed (SILO)',gauge:'your gauge',model:'model',forecast:'forecast',live:'Shepparton Airport so far + forecast'};
   $('readout').textContent=nice(d.t)+(d.fc?' (forecast)':'')+(d.check?' · soil check: '+d.check:'')+': root zone '+Math.round((1-d.De/zp.TAW)*100)+'% full · lawn used '+r1(d.etc)+' mm · rain '+r1(d.rain)+' mm ('+(SRC[d.src]||d.src)+')'+(d.fc&&d.prob!=null&&d.src!=='gauge'?' at '+d.prob+'%':'')+(d.irr?' · watering '+r1(d.irr)+' mm':'')+(d.reset?' · reset to full':'')}
 chartEl.addEventListener('pointermove',readAt);chartEl.addEventListener('pointerdown',readAt);
 

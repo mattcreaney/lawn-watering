@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.5.0 — unreleased
+
+- **Check rain now** button: runs the on-demand *Live rain* workflow in `lawn-watering-data`, which reads today's rain so far at Shepparton Airport (BOM), then folds it in. Today's rain = measured so far + chance-weighted forecast for the remaining hours. The tank's "% full" includes rain measured so far today.
+- Forecast request now includes hourly rain amounts (used for the rest of today).
+- Requires the token to have **Actions: Read and write** on `lawn-watering-data` in addition to Contents.
+
 ## v1.4.0 — unreleased
 
 - **Fix:** when the advice says to wait for rain, the fallback watering day is now the morning *after* the expected rain, sized for no rain. It used to name the earlier refill-point day ("wait for Wednesday's rain, else water Tuesday").
