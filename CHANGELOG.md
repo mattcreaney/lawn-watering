@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.4.0 — unreleased
+
+- **Fix:** when the advice says to wait for rain, the fallback watering day is now the morning *after* the expected rain, sized for no rain. It used to name the earlier refill-point day ("wait for Wednesday's rain, else water Tuesday").
+- **Soil check** log entry (soaked / moist / drying / stressed): sets the root zone to what you found at the start of that day. It replaces "Soil is full today"; old reset entries still count.
+- **Rain gauge** log entry: your reading replaces modelled or observed rain for that day, for all zones. A 0 mm reading counts.
+- **Observed past weather:** past days use SILO observed rain and FAO-56 ET₀ from `obs.json` in `lawn-watering-data` when a device is connected, falling back to model data. The chart readout shows each day's rain source.
+- The daily notification gives the corrected fallback ("if it doesn't come, water Thu…").
+
 ## v1.3.1 — unreleased
 
 - Daily notification now arrives at about 7 am (was 5:40 am); page text updated to match the schedule in `lawn-watering-data`.

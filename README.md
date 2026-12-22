@@ -10,6 +10,7 @@ The page runs a daily FAO-56 soil water balance for each lawn zone:
 
 - **Water out:** reference evapotranspiration (ET₀, from Open-Meteo) × a turf crop coefficient. Kikuyu uses about 0.6 and cool-season grasses about 0.8 (UC ANR turf coefficients). Kikuyu's coefficient is reduced when the daily mean temperature is below about 16 °C.
 - **Water in:** rain (falls under 2 mm a day are ignored, 90% of the rest counts) plus logged irrigation × sprinkler efficiency. Forecast rain is weighted by its probability.
+- **Past weather:** observed rain and ET₀ from [SILO](https://www.longpaddock.qld.gov.au/silo/) (CC BY 4.0) for the 5 km grid cell at Toolamba (−36.50, 145.35), fetched daily into `obs.json` in `lawn-watering-data`. Your own rain gauge entries override it, and soil checks reset the root zone to what you observed.
 - **Tank:** the soil's available water capacity × root depth. The refill point is about 50% depleted for kikuyu, less for cool-season mixes.
 - **Recommendation:** the first day the root zone is forecast to cross the refill point. It holds off if good rain is likely within two days. The start time is the calmest, driest hour between 4 and 9 am that still finishes by 10 am, as Victoria's Permanent Water Saving Rules allow sprinklers only from 6 pm to 10 am.
 
