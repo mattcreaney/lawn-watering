@@ -24,7 +24,7 @@
 --line:light-dark(#dbe4d5,#26362b);--leaf:light-dark(#3b8a35,#7cc46f);--leaf2:light-dark(#2a6a27,#5aa64f);--soil:light-dark(#8a603a,#a87a50);--soil2:light-dark(#6d4a2b,#7f5a39);
 --water:light-dark(#1d78c8,#5aaef5);--waterbg:light-dark(#d9ebfa,#173149);--warn:light-dark(#b4540c,#f0a04b);--ok:light-dark(#2f7d32,#8fd18a)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
-*{box-sizing:border-box;min-width:0}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
 h1,h2,h3{font-family:Sora,Inter,sans-serif;font-weight:600;line-height:1.1;margin:0;text-wrap:balance}
 h2{font-size:clamp(22px,3vw,28px);margin-bottom:6px}
@@ -90,7 +90,7 @@ label{font-size:14px;color:var(--mute);display:block}
 <style>
 .strip{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(92px,1fr);gap:8px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:6px}
 .day{scroll-snap-align:start;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px;font-size:13px;display:flex;flex-direction:column;gap:3px}
-.day.go{border:2px solid var(--water);background:var(--waterbg)}.day.today{box-shadow:inset 0 3px 0 var(--leaf)}
+.day.go{border:2px solid var(--water);background:var(--waterbg)}.day.maybe{border:2px dashed var(--water)}.day.today{box-shadow:inset 0 3px 0 var(--leaf)}
 .day .dn{font-family:Sora,sans-serif;font-size:15px;font-weight:600}.day .dd{color:var(--mute)}
 .day .t{font-size:15px}.day .rn{color:var(--water)}.day .et{color:var(--soil)}
 .meter{height:8px;border-radius:9px;background:var(--line);overflow:hidden;margin-top:4px}.meter i{display:block;height:100%;background:var(--water)}
@@ -142,21 +142,24 @@ label{font-size:14px;color:var(--mute);display:block}
 </div></section>
 
 <style>
-.logform{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;align-items:end}
+.logform{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;align-items:end}.logform .full2{grid-column:1/-1}.logform .hint{margin:0}
 .loglist{list-style:none;padding:0;margin:14px 0 0}.loglist li{display:flex;justify-content:space-between;gap:10px;align-items:center;border-top:1px solid var(--line);padding:8px 0;font-size:15px}
 .loglist button{min-height:36px;padding:4px 10px;font-size:14px}
 </style>
 <section class="band" style="padding-top:0"><div class="wrap">
-  <h2>Watering log</h2>
-  <p class="sub">Log each watering so the model knows; entries sync to your other devices. If the soil is clearly moist after a good soak or heavy rain, use "Soil is full today" to reset the model.</p>
+  <h2>Log and checks</h2>
+  <p class="sub">Log each watering so the model knows. Add your own rain gauge readings and soil checks to keep "% full" honest: a soil check resets the model to what you see. Entries sync to your other devices.</p>
   <div class="card">
     <form class="logform" id="logform">
-      <div><label for="ldate">Date</label><input type="date" id="ldate" required></div>
-      <div><label for="lzone">Zone</label><select id="lzone"></select></div>
-      <div><label for="lamt">Amount</label><input type="number" id="lamt" min="0" step="1" value="30" inputmode="decimal"></div>
-      <div><label for="lunit">Unit</label><select id="lunit"><option value="min">minutes run</option><option value="mm">mm applied</option></select></div>
-      <div><button class="pri" type="submit">Log watering</button></div>
-      <div><button type="button" id="reset">Soil is full today</button></div>
+      <div><label for="lwhat">What</label><select id="lwhat"><option value="water">Watering</option><option value="check">Soil check</option><option value="rain">Rain gauge</option></select></div>
+      <div><label for="ldate" id="ldatel">Date</label><input type="date" id="ldate" required></div>
+      <div id="fzone"><label for="lzone">Zone</label><select id="lzone"></select></div>
+      <div class="fw"><label for="lamt">Amount</label><input type="number" id="lamt" min="0" step="1" value="30" inputmode="decimal"></div>
+      <div class="fw"><label for="lunit">Unit</label><select id="lunit"><option value="min">minutes run</option><option value="mm">mm applied</option></select></div>
+      <div class="fr" hidden><label for="lrain">Rain (mm)</label><input type="number" id="lrain" min="0" step="0.2" value="0" inputmode="decimal"></div>
+      <div class="fc full2" hidden><label for="lcheck">What you found (check before watering)</label><select id="lcheck"></select></div>
+      <div><button class="pri" type="submit" id="lgo">Log watering</button></div>
+      <p class="hint full2" id="lhint">Minutes are converted with the zone's sprinkler rate.</p>
     </form>
     <ul class="loglist" id="loglist"></ul>
   </div>
@@ -207,10 +210,12 @@ footer{font-size:13px;color:var(--mute)}footer a{color:inherit}
       <li><b>Rain</b>: falls under 2 mm a day are ignored (they wet leaves and evaporate) and 90% of the rest counts. Forecast rain is multiplied by its probability, and by a further 0.7 beyond day 7.</li>
       <li><b>When</b>: the first day the tank is projected to fall below the refill point. If a good chance of decent rain falls within two days after that, it says to wait. The start time is the calmest, driest hour between 4 and 9 am that still lets the run finish by 10 am. Under Victoria's Permanent Water Saving Rules, sprinklers and automatic systems may only run between 6 pm and 10 am; a hand-held hose with a trigger nozzle can be used any time.</li>
       <li><b>How much</b>: enough to refill the tank, divided by your sprinkler efficiency, then turned into minutes using your sprinkler rate.</li>
-      <li>The model starts 60 days back with the soil full. Log your watering and use "Soil is full today" after a deep soak, and it stays honest.</li>
+      <li><b>Past weather</b>: once a device is connected, past days use <b>observed</b> rain and FAO-56 ET₀ from SILO (Queensland Government), interpolated from Bureau of Meteorology stations onto a 5 km grid at Toolamba. Without that, or for days SILO hasn't reached yet, past days use Open-Meteo's model data. SILO rain is read at 9 am, so it is moved back to the day it mostly fell.</li>
+      <li><b>Your own readings beat everything</b>: a rain gauge entry replaces the rain for that day. A soil check sets the root zone to what you found at the start of that day, before any watering logged for that day: soaked = full, moist = halfway to the refill point, drying = at the refill point, stressed = well past it.</li>
+      <li>The model starts 60 days back with the soil full. Watering logs, gauge readings and soil checks keep it honest.</li>
     </ul>
   </details>
-  <footer style="margin-top:20px">Weather: <a href="https://open-meteo.com/">Open-Meteo</a> forecast and ERA5 archive (CC BY 4.0), for Toolamba (−36.488, 145.336). Recent days use model analysis, not the Shepparton gauge. Settings and log sync to a private GitHub repo when this device is connected, and are also kept in this browser.</footer>
+  <footer style="margin-top:20px">Weather: <a href="https://open-meteo.com/">Open-Meteo</a> forecast and ERA5 archive (CC BY 4.0), for Toolamba (−36.488, 145.336). Past days use SILO observed data when a device is connected, otherwise model analysis. Settings and log sync to a private GitHub repo when this device is connected, and are also kept in this browser.</footer>
 </div></section>
 
 <script src="model.js"></script>
@@ -258,9 +263,16 @@ async function pull(){
   if(!r.ok)throw new Error('GitHub '+r.status);
   const j=await r.json();sha=j.sha;return JSON.parse(dec(j.content));
 }
+// Observed weather (SILO) written to obs.json in the data repo by its 'Observed weather' workflow.
+let obs=null;try{obs=JSON.parse(localStorage.getItem(KEY+'.obs')||'null')}catch(e){}
+const mopts=()=>({obs:obs&&obs.days||null});
+async function pullObs(){
+  try{const r=await fetch(GH.replace('data.json','obs.json')+'?t='+Date.now(),{headers:hdr(),cache:'no-store'});if(!r.ok)return;
+    const j=await r.json(),o=JSON.parse(dec(j.content));if(o&&o.days){obs=o;try{localStorage.setItem(KEY+'.obs',JSON.stringify(o))}catch(e){}}}catch(e){}
+}
 async function syncDown(){
   if(!tok||syncing)return;syncing=true;syncErr='';renderSync('Checking GitHub…');
-  try{const r=await pull();const localExtra=r?mergeRemote(r,false):true;save();lastSync=new Date();
+  try{const r=await pull();await pullObs();const localExtra=r?mergeRemote(r,false):true;save();lastSync=new Date();
     if(localExtra||!r)syncQ.push(r?'Merge entries from '+devName():'Create data file');
     if(syncQ.length){syncing=false;await push();return}
     render();}
@@ -328,7 +340,7 @@ function renderPush(){
   box.innerHTML=h;
 }
 async function previewNote(){
-  if(!wx||!swReg)return;const m=M.summary(st.zones,wx,st.log);
+  if(!wx||!swReg)return;const m=M.summary(st.zones,wx,st.log,mopts());
   try{await swReg.showNotification(m.title,{body:m.body,icon:'apple-touch-icon.png',tag:'daily-status',data:{url:'./'}});pushMsg='Preview sent. The daily one will look like that.'}catch(e){pushMsg='Could not show a notification: '+e.message}
   renderPush();
 }
@@ -367,8 +379,8 @@ async function loadArch(){
 }
 
 const zoneParams=M.zoneParams,kc=M.kc;
-const simulate=(z,extra)=>M.simulate(z,wx,st.log,extra);
-const advise=z=>M.advise(z,wx,st.log);
+const simulate=(z,extra)=>M.simulate(z,wx,st.log,extra,mopts());
+const advise=z=>M.advise(z,wx,st.log,mopts());
 
 function tankSVG(z,a){
   const{zp,days,ti}=a.s,td=days[ti],D=Math.max(0,td.Ds-td.irr),frac=1-D/zp.TAW,rf=1-zp.p;
@@ -409,12 +421,14 @@ function render(){
   else{
     const wdD=days[a.wd],dayTxt=a.wd===ti?'Today':a.wd===ti+1?'Tomorrow':nice(wdD.t);
     const amt='<span class="num">'+Math.round(a.gross)+' mm</span>, about <span class="num">'+runTxt(a.mins)+'</span> at '+esc(z.rate)+' mm/h';
-    if(a.kind==='wait'){tag='<span class="tag hold">Hold off</span>';when='Wait for rain on '+nice(a.wait.t);
-      what='There\'s a '+a.wait.prob+'% chance of about '+r1(a.wait.rain)+' mm should do the job. If it doesn\'t arrive, water '+(a.wd<=ti+1?dayTxt.toLowerCase():'on '+dayTxt)+' from '+hh(a.bh.H)+': '+amt+'.'}
+    if(a.kind==='wait'){const f=a.fb,rd=a.wait.i===ti+1?'tomorrow':nice(a.wait.t),fd=f.i===ti+1?'tomorrow':nice(f.t);
+      tag='<span class="tag hold">Hold off</span>';when='Wait for rain '+(a.wait.i===ti+1?'tomorrow':'on '+nice(a.wait.t));
+      what='There\'s a '+a.wait.prob+'% chance of about '+r1(a.wait.rain)+' mm '+esc(rd)+', which should do the job. If it doesn\'t come, water '+esc(fd)+' from '+hh(f.bh.H)+': <span class="num">'+Math.round(f.gross)+' mm</span>, about <span class="num">'+runTxt(f.mins)+'</span> at '+esc(z.rate)+' mm/h.';
+      if(a.wait.i>a.k)notes.push('The lawn will be a little below the refill point until the rain arrives. Kikuyu handles a day or two of that.')}
     else{tag=a.wd===ti?'<span class="tag now">Water today</span>':'<span class="tag">Next watering</span>';
       when=dayTxt+', '+hh(a.bh.H);what='Apply '+amt+'.'}
-    if(a.late)notes.push((days[ti].Ds>zp.RAW?'The root zone is already below the refill point.':'The root zone drops below the refill point today.')+' It\'s past this morning\'s watering window, so tomorrow morning is fine: kikuyu copes with a day of mild stress.'+(a.severe?' The soil is very dry, so if the lawn is wilting or showing footprints, hand-water tonight after 6 pm.':''));
-    if(a.bh.w!=null)notes.push('Wind at '+hh(a.bh.H)+' is forecast at about '+Math.round(a.bh.w)+' km/h. Start then so the run finishes before 10 am, the cut-off for sprinklers under the water saving rules.');
+    if(a.late&&a.kind!=='wait')notes.push((days[ti].Ds>zp.RAW?'The root zone is already below the refill point.':'The root zone drops below the refill point today.')+' It\'s past this morning\'s watering window, so tomorrow morning is fine: kikuyu copes with a day of mild stress.'+(a.severe?' The soil is very dry, so if the lawn is wilting or showing footprints, hand-water tonight after 6 pm.':''));
+    if(a.kind!=='wait'&&a.bh.w!=null)notes.push('Wind at '+hh(a.bh.H)+' is forecast at about '+Math.round(a.bh.w)+' km/h. Start then so the run finishes before 10 am, the cut-off for sprinklers under the water saving rules.');
     if(+z.rate>zp.s.inf)notes.push('Your sprinkler ('+z.rate+' mm/h) puts water down faster than '+zp.s.n.toLowerCase()+' soaks it up (about '+zp.s.inf+' mm/h). Split the run into '+Math.min(4,Math.ceil(+z.rate/zp.s.inf))+' shorter cycles about 30 min apart to avoid runoff.');
     if(a.next)notes.push('After that, the next watering would be around '+nice(a.next)+' on the current forecast.');
   }
@@ -429,12 +443,13 @@ function render(){
    '<div class="fact"><b class="num">'+Math.round(r7)+' mm</b><span>Useful rain expected, 7 days</span></div></div>'+
    (notes.length?'<ul class="notes">'+notes.map(n=>'<li>'+esc(n)+'</li>').join('')+'</ul>':'');
   // strip
-  $('strip').innerHTML=days.slice(ti).map(d=>{const full=Math.round((1-d.De/zp.TAW)*100),go=a.kind!=='none'&&d.i===a.wd&&a.kind!=='wait';
-    return '<div class="day'+(go?' go':'')+(d.i===ti?' today':'')+'"><span class="dn">'+(d.i===ti?'Today':DN[pd(d.t).getDay()])+'</span><span class="dd">'+pd(d.t).getDate()+' '+MN[pd(d.t).getMonth()]+'</span>'+
+  $('strip').innerHTML=days.slice(ti).map(d=>{const full=Math.round((1-d.De/zp.TAW)*100),go=a.kind!=='none'&&d.i===a.wd&&a.kind!=='wait',maybe=a.kind==='wait'&&d.i===a.fb.i,rainy=a.kind==='wait'&&d.i===a.wait.i;
+    return '<div class="day'+(go?' go':'')+(maybe?' maybe':'')+(d.i===ti?' today':'')+'"><span class="dn">'+(d.i===ti?'Today':DN[pd(d.t).getDay()])+'</span><span class="dd">'+pd(d.t).getDate()+' '+MN[pd(d.t).getMonth()]+'</span>'+
     '<span class="t num">'+Math.round(d.tmax)+'° / '+Math.round(d.tmin)+'°</span><span class="rn num">'+(d.rain>=.5?r1(d.rain)+' mm · '+(d.prob??'–')+'%':'Dry')+'</span>'+
     '<span class="et num">Uses '+r1(d.etc)+' mm</span><div class="meter" title="Root zone '+full+'% full"><i style="width:'+full+'%;background:'+(d.De>zp.RAW?'var(--warn)':'var(--water)')+'"></i></div>'+
-    (go?'<span class="flag">Water from '+hh(a.bh.H)+'</span>':'')+'</div>'}).join('');
-  $('chartsub').textContent=z.name+': the root zone holds '+r1(zp.TAW)+' mm of usable water, and the grass should be watered before '+r1(zp.RAW)+' mm of it is used.';
+    (go?'<span class="flag">Water from '+hh(a.bh.H)+'</span>':'')+(rainy?'<span class="flag">Rain should do it</span>':'')+(maybe?'<span class="flag">Water if no rain</span>':'')+'</div>'}).join('');
+  const lastObs=obs&&obs.days?Object.keys(obs.days).filter(t=>t<today).sort().pop():null;
+  $('chartsub').textContent=(lastObs?'Past rain and ET₀ observed (SILO) to '+nice(lastObs)+'. ':'Past days use model weather (connect a device to load observed data). ')+z.name+': the root zone holds '+r1(zp.TAW)+' mm of usable water, and the grass should be watered before '+r1(zp.RAW)+' mm of it is used.';
   chartData={days,zp,ti};drawChart();
   renderLog();renderZones();renderPush();
   if(arch)renderHist();
@@ -464,7 +479,8 @@ const ro=new ResizeObserver(drawChart);ro.observe(chartEl);
 function readAt(ev){if(!chartData)return;const{days,zp}=chartData,W=chartEl.clientWidth,L=W<520?30:40,bw=(W-L-10)/days.length;
   const rect=chartEl.getBoundingClientRect(),i=Math.max(0,Math.min(days.length-1,Math.floor((ev.clientX-rect.left-L)/bw))),d=days[i];
   const cur=chartEl.querySelector('#cur');if(cur){cur.setAttribute('x1',L+i*bw+bw/2);cur.setAttribute('x2',L+i*bw+bw/2);cur.setAttribute('opacity','.4')}
-  $('readout').textContent=nice(d.t)+(d.fc?' (forecast)':'')+': root zone '+Math.round((1-d.De/zp.TAW)*100)+'% full · lawn used '+r1(d.etc)+' mm · rain '+r1(d.rain)+' mm'+(d.fc&&d.prob!=null?' at '+d.prob+'%':'')+(d.irr?' · watering '+r1(d.irr)+' mm':'')+(d.reset?' · reset to full':'')}
+  const SRC={observed:'observed (SILO)',gauge:'your gauge',model:'model',forecast:'forecast'};
+  $('readout').textContent=nice(d.t)+(d.fc?' (forecast)':'')+(d.check?' · soil check: '+d.check:'')+': root zone '+Math.round((1-d.De/zp.TAW)*100)+'% full · lawn used '+r1(d.etc)+' mm · rain '+r1(d.rain)+' mm ('+(SRC[d.src]||d.src)+')'+(d.fc&&d.prob!=null&&d.src!=='gauge'?' at '+d.prob+'%':'')+(d.irr?' · watering '+r1(d.irr)+' mm':'')+(d.reset?' · reset to full':'')}
 chartEl.addEventListener('pointermove',readAt);chartEl.addEventListener('pointerdown',readAt);
 
 function renderHist(){
@@ -513,14 +529,25 @@ $('zonetabs').addEventListener('click',e=>{const id=e.target.dataset&&e.target.d
 function renderLog(){
   const sel=$('lzone'),cur=sel.value;sel.innerHTML='<option value="all">All zones</option>'+st.zones.map(z=>'<option value="'+esc(z.id)+'">'+esc(z.name)+'</option>').join('');sel.value=cur&&[...sel.options].some(o=>o.value===cur)?cur:'all';
   const zn=id=>id==='all'?'All zones':(st.zones.find(z=>z.id===id)||{name:'?'}).name;
+  if(!$('lcheck').options.length)$('lcheck').innerHTML=Object.entries(M.CHECKS).map(([k,c])=>'<option value="'+k+'">'+esc(c.n)+'</option>').join('');
   const items=st.log.slice().sort((a,b)=>b.date.localeCompare(a.date)).slice(0,30);
-  $('loglist').innerHTML=items.length?items.map(e=>'<li><span>'+esc(nice(e.date))+' · '+esc(zn(e.zone))+' · '+(e.kind==='reset'?'soil reset to full':e.mm!=null?esc(e.mm)+' mm':esc(e.min)+' min')+'</span><button type="button" data-rm="'+esc(e.id)+'">Remove</button></li>').join(''):'<li><span style="color:var(--mute)">Nothing logged yet. The model assumes no watering in the last 60 days.</span></li>';
+  $('loglist').innerHTML=items.length?items.map(e=>'<li><span>'+esc(nice(e.date))+' · '+esc(zn(e.zone))+' · '+(e.kind==='reset'?'soil reset to full':e.kind==='check'?'soil check: '+esc(e.level):e.kind==='rain'?'rain gauge '+esc(e.mm)+' mm':e.mm!=null?esc(e.mm)+' mm':esc(e.min)+' min')+'</span><button type="button" data-rm="'+esc(e.id)+'">Remove</button></li>').join(''):'<li><span style="color:var(--mute)">Nothing logged yet. The model assumes no watering in the last 60 days.</span></li>';
 }
 $('loglist').addEventListener('click',e=>{const id=e.target.dataset.rm;if(!id)return;const en=st.log.find(l=>l.id===id);st.log=st.log.filter(l=>l.id!==id);(st.removed=st.removed||[]).push(id);save('Remove log entry'+(en?' '+en.date+' '+zname(en.zone):''));render()});
-$('logform').addEventListener('submit',e=>{e.preventDefault();const v=+$('lamt').value;if(!(v>0)||!$('ldate').value)return;
-  const en={id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),date:$('ldate').value,zone:$('lzone').value,kind:'water'};en[$('lunit').value]=v;st.log.push(en);save('Log watering '+en.date+', '+zname(en.zone)+', '+v+($('lunit').value==='mm'?' mm':' min'));render()});
-$('reset').addEventListener('click',()=>{const d=$('ldate').value||ds(new Date());st.log.push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),date:d,zone:$('lzone').value,kind:'reset'});save('Soil reset to full '+d+', '+zname($('lzone').value));render()});
-$('ldate').value=ds(new Date());
+const HINT={water:'Minutes are converted with the zone\'s sprinkler rate.',check:'Push a long screwdriver into the lawn. Do it before watering; it sets the model for the start of that day.',rain:'Enter the day the rain fell. A gauge read at 9 am mostly holds the previous day\'s rain. 0 is a valid reading: it tells the model it didn\'t rain here.'};
+function logMode(){const w=$('lwhat').value;
+  for(const el of document.querySelectorAll('.fw'))el.hidden=w!=='water';for(const el of document.querySelectorAll('.fr'))el.hidden=w!=='rain';for(const el of document.querySelectorAll('.fc'))el.hidden=w!=='check';
+  $('fzone').hidden=w==='rain';$('ldatel').textContent=w==='rain'?'Day the rain fell':'Date';$('lgo').textContent={water:'Log watering',check:'Save soil check',rain:'Save rain reading'}[w];$('lhint').textContent=HINT[w]}
+$('lwhat').addEventListener('change',logMode);
+$('logform').addEventListener('submit',e=>{e.preventDefault();const w=$('lwhat').value,d=$('ldate').value;if(!d)return;
+  const en={id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),date:d,zone:$('lzone').value,kind:w};let msg;
+  if(w==='water'){const v=+$('lamt').value;if(!(v>0))return;en[$('lunit').value]=v;msg='Log watering '+d+', '+zname(en.zone)+', '+v+($('lunit').value==='mm'?' mm':' min')}
+  else if(w==='rain'){if($('lrain').value==='')return;const v=+$('lrain').value;if(!(v>=0))return;en.zone='all';en.mm=v;msg='Rain gauge '+d+': '+v+' mm'}
+  else{en.level=$('lcheck').value;msg='Soil check '+d+', '+zname(en.zone)+': '+en.level}
+  const gone=st.log.filter(x=>w!=='water'&&x.kind===w&&x.date===d&&x.zone===en.zone).map(x=>x.id);
+  if(gone.length){st.log=st.log.filter(x=>!gone.includes(x.id));(st.removed=st.removed||[]).push(...gone)}
+  st.log.push(en);save(msg);render()});
+$('ldate').value=ds(new Date());logMode();
 $('refresh').addEventListener('click',async()=>{$('meta').textContent='Refreshing…';await loadWx(true);loadArch()});
 renderZones();renderLog();renderSync();initPush();
 loadWx(false).then(loadArch);
